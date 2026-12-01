@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="300">
+<title>Transits</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 2rem; }
+  td, th { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #ddd; }
+  .interp { color: #999; font-size: .95em; padding-bottom: .9rem; }
+</style>
+<h1>Transits to my natal chart</h1>
+<p>{{ when }} · orb ≤ {{ orb }}°</p>
+
+<h2>Active aspects</h2>
+<table>
+  <tr><th>Transit</th><th>Aspect</th><th>Natal</th><th>Orb</th><th></th></tr>
+  {% for a in aspects %}
+  <tr>
+    <td>{{ a.transit }} <small>H{{ a.transit_house }}</small></td>
+    <td>{{ a.aspect }}</td>
+    <td>{{ a.natal }}{% if a.natal_house %} <small>H{{ a.natal_house }}</small>{% endif %}</td>
+    <td>{{ "%.2f"|format(a.orb) }}°</td>
+    <td>{{ "applying" if a.applying else "separating" }}</td>
+  </tr>
+  <tr>
+    <td colspan="5" class="interp"
+        data-transit="{{ a.transit }}" data-aspect="{{ a.aspect }}"
+        data-natal="{{ a.natal }}" data-house="{{ a.transit_house }}">
+      Interpreting…
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>Current sky</h2>
+<table>
+  <tr><th>Body</th><th>Position</th><th>Natal house</th></tr>
+  {% for name, pos, retro, house in sky %}
+  <tr><td>{{ name }}</td><td>{{ pos }}{{ " ℞" if retro }}</td><td>{{ house or "" }}</td></tr>
+  {% endfor %}
+</table>
+
+<script>
+(async () => {
+  for (const el of document.querySelectorAll(".interp")) {
+    const p = new URLSearchParams({
+      transit: el.dataset.transit, aspect: el.dataset.aspect,
+      natal: el.dataset.natal, house: el.dataset.house,
+    });
+    try {
+      const r = await fetch("/interpret?" + p);
+      el.textContent = (await r.json()).text;
+    } catch {
+      el.textContent = "Couldn't load interpretation.";
+    }
+  }
+})();
+</script>
