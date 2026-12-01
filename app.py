@@ -20,12 +20,20 @@ HOME_LON = float(os.environ.get("HOME_LON", "-71.0"))
 LLM_URL = os.environ.get("LLM_URL", "http://localhost:11434/v1/chat/completions")
 LLM_MODEL = os.environ["LLM_MODEL"]
 LLM_KEY = os.environ.get("LLM_API_KEY", "")
+HOST = os.environ.get("HOST", "127.0.0.1")
 
 CACHE_PATH = os.path.join(os.path.dirname(__file__), "interpretations.json")
-swe.set_ephe_path(os.path.join(os.path.dirname(__file__), "ephe"))
+EPHE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ephe")
 
 FLAGS = swe.FLG_MOSEPH | swe.FLG_SPEED
 _cache_lock = threading.Lock()
+_tls = threading.local()
+
+def ensure_ephe():
+    """Swiss Ephemeris keeps its path per thread, so set it in each one."""
+    if not getattr(_tls, "ready", False):
+        swe.set_ephe_path(EPHE_PATH)
+        _tls.ready = True
 
 BODIES = {
     "Sun": swe.SUN, "Moon": swe.MOON, "Mercury": swe.MERCURY,
@@ -73,10 +81,12 @@ except FileNotFoundError:
 
 
 def to_jd(dt_utc):
+    ensure_ephe()
     return swe.julday(dt_utc.year, dt_utc.month, dt_utc.day,
                       dt_utc.hour + dt_utc.minute / 60 + dt_utc.second / 3600)
 
 def positions(jd):
+    ensure_ephe()
     out = {}
     for name, body in BODIES.items():
         res = swe.calc_ut(jd, body, FLAGS)
@@ -86,6 +96,7 @@ def positions(jd):
 
 
 def angles(jd, lat, lon):
+    ensure_ephe()
     _, ascmc = swe.houses(jd, lat, lon, b"P")
     return {"Asc": {"lon": ascmc[0], "speed": 0.0},
             "MC": {"lon": ascmc[1], "speed": 0.0}}
@@ -114,6 +125,7 @@ def find_aspects(transit, natal, max_orb):
 
 
 def house_cusps(jd, lat, lon):
+    ensure_ephe()
     cusps, _ = swe.houses(jd, lat, lon, b"P")
     return list(cusps[-12:])  # tolerates 12- or 13-element returns
 
@@ -217,4 +229,4 @@ def index():
     )
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000)
+    app.run(host=HOST, port=5000)
