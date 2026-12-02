@@ -66,10 +66,14 @@ HOUSE_THEMES = {
 
 SYSTEM_PROMPT = (
     "You explain astrological transits to someone who knows nothing about astrology. "
-    "Use plain language, no jargon, and avoid unexplained astrological terms. "
-    "Relate the transit to the person's natal chart, especially the house themes involved. "
-    "Describe themes and tendencies in 2-3 sentences. Do not predict specific events and "
-    "do not give medical, legal or financial advice.\n\n"
+    "Write exactly 2 short sentences, 40 words maximum. "
+    "Plain language, no astrological jargon. "
+    "Do not restate or define the houses, planets, or the transit itself, and do not open with "
+    "'Right now' or 'This suggests'. Go straight to what it might feel like day to day. "
+    "Describe tendencies only. No predictions of events, no medical, legal or financial advice.\n\n"
+    "Example output:\n"
+    "Your emotions are tuned in to your closest relationships, and you may pick up on "
+    "feelings others haven't voiced. A good moment for a quiet, honest conversation.\n\n"
     "House themes: " + "; ".join(f"{k}: {v}" for k, v in HOUSE_THEMES.items()) + "."
 )
 
@@ -137,7 +141,8 @@ def house_of(lon, cusps):
             return i + 1
 
 def interpret(transit, aspect, natal_pt, transit_house):
-    key = f"{transit}|{aspect}|{natal_pt}|h{transit_house}"
+    PROMPT_VERSION = "v2"
+    key = f"{PROMPT_VERSION}|{transit}|{aspect}|{natal_pt}|h{transit_house}"
     with _cache_lock:
         if key in INTERP_CACHE:
             return INTERP_CACHE[key]
@@ -158,15 +163,21 @@ def interpret(transit, aspect, natal_pt, transit_house):
     r = requests.post(LLM_URL, headers=headers, timeout=180, json={
         "model": LLM_MODEL,
         "temperature": 0.5,
-        "max_tokens": 300,
+        "max_tokens": 1500,
+        "reasoning_effort": "none",
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user},
         ],
     })
     r.raise_for_status()
-    text = r.json()["choices"][0]["message"]["content"]
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+    choice = r.json()["choices"][0]
+    text = choice["message"]["content"] or ""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    text = re.sub(r"<think>.*", "", text, flags=re.S).strip()
+
+    if choice.get("finish_reason") == "length" or not text:
+        raise requests.RequestException(f"LLM output cut off or empty (finish_reason={choice.get('finish_reason')})")
 
     with _cache_lock:
         INTERP_CACHE[key] = text
@@ -196,8 +207,13 @@ def interpret_route():
         abort(400)
     try:
         return jsonify(text=interpret(t, a, n, h))
-    except requests.RequestException:
-        return jsonify(text="(Couldn't reach the LLM.)"), 502
+    except requests.RequestException as e:
+        app.logger.exception("LLM call failed")
+        detail = f"{type(e).__name__}: {e}"
+        resp = getattr(e, "response", None)
+        if resp is not None:
+            detail += f" | {resp.status_code} {resp.text[:300]}"
+        return jsonify(text=f"(Couldn't reach the LLM: {detail})"), 502
 
 
 @app.route("/")
